@@ -1,0 +1,44 @@
+modules = ["python-3.11"]
+[nix]
+packages = ["cairo", "ffmpeg-full", "freetype", "ghostscript", "glibcLocales", "gobject-introspection", "gtk3", "lcms2", "libimagequant", "libjpeg", "libtiff", "libwebp", "libxcrypt", "openjpeg", "pkg-config", "qhull", "tcl", "tk", "unzipNLS", "zlib"]
+channel = "stable-25_05"
+
+[workflows]
+runButton = "Project"
+
+[[workflows.workflow]]
+name = "Project"
+mode = "parallel"
+author = "agent"
+
+[[workflows.workflow.tasks]]
+task = "workflow.run"
+args = "XAU/USD Signal Bot"
+
+[[workflows.workflow]]
+name = "XAU/USD Signal Bot"
+author = "agent"
+
+[workflows.workflow.metadata]
+outputType = "console"
+
+[[workflows.workflow.tasks]]
+task = "shell.exec"
+args = "python3 -u main.py"
+
+[deployment]
+deploymentTarget = "vm"
+run = ["python3", "main.py"]
+build = ["bash", "setup.sh"]
+
+[[ports]]
+localPort = 5000
+externalPort = 80
+
+[agent]
+expertMode = true
+
+[userenv]
+
+[userenv.production]
+WEB_APP_URL = "https://fibonacci-bot--czqklwh.replit.app"

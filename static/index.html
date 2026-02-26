@@ -1,0 +1,845 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>XAU/USD — MTF Fibonacci Chart</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📊</text></svg>">
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+:root {
+  --bg:     #0b0f17;
+  --surf:   #131924;
+  --surf2:  #1a2233;
+  --border: #252f42;
+  --text:   #e2e8f5;
+  --muted:  #64748b;
+  --buy:    #22c55e;
+  --sell:   #ef4444;
+  --entry:  #3b82f6;
+}
+
+html, body {
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+}
+#app { display: flex; flex-direction: column; height: 100dvh; }
+
+/* ══ HEADER ══ */
+#header { background: var(--surf); border-bottom: 1px solid var(--border); flex-shrink: 0; }
+
+.hrow-top {
+  display: flex; align-items: center; gap: 7px;
+  padding: 9px 13px 6px;
+}
+.symbol { font-size: 13.5px; font-weight: 700; color: var(--text); }
+.tf-pill {
+  font-size: 10px; font-weight: 700; color: var(--muted);
+  background: var(--surf2); border: 1px solid var(--border);
+  padding: 1px 6px; border-radius: 4px;
+}
+.htf-badge {
+  display: none; font-size: 9.5px; font-weight: 700; letter-spacing: 0.5px;
+  padding: 2px 8px 2px 6px; border-radius: 20px; gap: 4px; align-items: center;
+}
+.htf-badge.up   { display:flex; background:rgba(34,197,94,.14); color:#4ade80; border:1px solid rgba(34,197,94,.3); }
+.htf-badge.down { display:flex; background:rgba(239,68,68,.14);  color:#f87171; border:1px solid rgba(239,68,68,.3); }
+.htf-badge.side { display:flex; background:rgba(251,191,36,.12); color:#fbbf24; border:1px solid rgba(251,191,36,.25); }
+.strength-bar { width:36px; height:3px; background:var(--surf2); border-radius:2px; overflow:hidden; }
+.strength-fill { height:100%; border-radius:2px; transition:width .4s; }
+
+.dir-pill { display:none; font-size:9px; font-weight:800; letter-spacing:0.7px; padding:2px 8px; border-radius:20px; text-transform:uppercase; }
+.dir-pill.buy  { display:inline-flex; background:rgba(34,197,94,.18); color:#4ade80; }
+.dir-pill.sell { display:inline-flex; background:rgba(239,68,68,.18);  color:#f87171; }
+.dir-pill.scan { display:inline-flex; background:rgba(59,130,246,.15); color:#7dd3fc; }
+
+.rr-label { margin-left:auto; font-size:9.5px; font-family:'SF Mono',ui-monospace,monospace; color:var(--muted); }
+
+.hrow-icons { display:flex; gap:5px; align-items:center; margin-left:6px; }
+.icon-btn {
+  width:26px; height:26px; border-radius:6px; border:1px solid var(--border);
+  background:var(--surf2); display:flex; align-items:center; justify-content:center;
+  font-size:13px; cursor:pointer; transition:border-color .2s, background .2s; flex-shrink:0;
+}
+.icon-btn:active { background:var(--border); }
+.icon-btn.active { border-color:rgba(59,130,246,.5); background:rgba(59,130,246,.12); }
+.icon-btn.denied { border-color:rgba(239,68,68,.4); }
+
+/* Price grid */
+.price-grid {
+  display:grid; grid-template-columns:1fr 1fr 1fr;
+  gap:1px; background:var(--border); border-top:1px solid var(--border);
+}
+.price-cell { background:var(--bg); padding:5px 8px; text-align:center; }
+.pc-label { font-size:7.5px; font-weight:700; letter-spacing:1px; text-transform:uppercase; margin-bottom:1px; }
+.price-cell.entry .pc-label { color:var(--entry); }
+.price-cell.tp    .pc-label { color:var(--buy); }
+.price-cell.sl    .pc-label { color:var(--sell); }
+.pc-val { font-size:11.5px; font-family:'SF Mono','Fira Code',ui-monospace,monospace; font-weight:600; color:var(--text); letter-spacing:-0.3px; }
+.pc-val.dim { color:var(--muted); }
+
+/* ══ STATE GUIDE STRIP ══ */
+#state-strip {
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--border);
+  padding: 7px 13px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  transition: background .3s;
+}
+/* scanning */
+#state-strip.sc-scan  { background: #0e131d; }
+/* approaching */
+#state-strip.sc-wait  { background: rgba(59,130,246,.07); }
+/* in zone */
+#state-strip.sc-zone  { background: rgba(59,130,246,.14); animation: zonePulse 1.8s ease-in-out infinite; }
+/* active trade */
+#state-strip.sc-buy   { background: rgba(34,197,94,.1); }
+#state-strip.sc-sell  { background: rgba(239,68,68,.1); }
+/* missed */
+#state-strip.sc-miss  { background: rgba(251,191,36,.07); }
+
+@keyframes zonePulse {
+  0%,100% { background: rgba(59,130,246,.14); }
+  50%      { background: rgba(59,130,246,.22); }
+}
+
+/* ══ HELP MODAL ══ */
+#help-overlay {
+  position:fixed; inset:0; background:rgba(0,0,0,.75); z-index:100;
+  display:none; align-items:flex-end; justify-content:center;
+}
+#help-overlay.open { display:flex; }
+#help-box {
+  background:var(--surf); border-top:1px solid var(--border); border-radius:14px 14px 0 0;
+  padding:20px 16px 30px; width:100%; max-width:480px; max-height:80vh; overflow-y:auto;
+}
+#help-box h2 { font-size:13px; font-weight:800; margin-bottom:14px; color:var(--text); }
+.help-step {
+  display:flex; gap:10px; margin-bottom:14px; align-items:flex-start;
+}
+.help-num {
+  width:22px; height:22px; border-radius:50%; flex-shrink:0; font-size:10px; font-weight:800;
+  display:flex; align-items:center; justify-content:center;
+  background:rgba(59,130,246,.2); color:#7dd3fc; border:1px solid rgba(59,130,246,.4);
+}
+.help-txt { font-size:10.5px; line-height:1.55; color:#94a3b8; }
+.help-txt strong { color:var(--text); font-weight:700; }
+.help-close {
+  width:100%; margin-top:16px; padding:10px; border-radius:8px;
+  background:rgba(59,130,246,.15); border:1px solid rgba(59,130,246,.3);
+  color:#7dd3fc; font-size:11px; font-weight:700; cursor:pointer;
+}
+.entry-method-badge {
+  display:inline-flex; align-items:center; gap:4px;
+  font-size:8.5px; font-weight:700; letter-spacing:0.5px;
+  padding:1px 6px; border-radius:4px;
+  background:rgba(251,191,36,.15); color:#fbbf24;
+  border:1px solid rgba(251,191,36,.3); margin-top:3px;
+}
+
+.strip-icon { font-size: 18px; flex-shrink: 0; line-height: 1; }
+.strip-body { flex: 1; min-width: 0; }
+.strip-title {
+  font-size: 10px; font-weight: 800; letter-spacing: 0.7px;
+  text-transform: uppercase; margin-bottom: 2px;
+}
+.strip-desc { font-size: 9.5px; color: #94a3b8; line-height: 1.35; }
+.strip-desc strong { color: var(--text); font-weight: 600; }
+
+.strip-right { flex-shrink:0; text-align:center; }
+.strip-dist-lbl { font-size:7.5px; font-weight:700; letter-spacing:1px; text-transform:uppercase; color:var(--muted); margin-bottom:2px; }
+.strip-dist-val { font-size:13px; font-family:'SF Mono',ui-monospace,monospace; font-weight:700; }
+.strip-dist-val.pos { color:#4ade80; }
+.strip-dist-val.neg { color:#f87171; }
+.strip-dist-val.zero { color:#7dd3fc; }
+
+/* ══ CHART ══ */
+#chart-wrap { flex:1; position:relative; overflow:hidden; min-height:0; }
+#chart { width:100%; height:100%; }
+
+/* Flash */
+#signal-flash { position:absolute; inset:0; pointer-events:none; z-index:30; opacity:0; }
+@keyframes flashAnim { 0%{opacity:.5} 100%{opacity:0} }
+#signal-flash.flash { animation:flashAnim .6s ease-out forwards; }
+
+/* Legend */
+#legend {
+  position:absolute; top:8px; left:8px; background:rgba(11,15,23,.92);
+  border:1px solid var(--border); border-radius:7px; padding:8px 11px;
+  backdrop-filter:blur(10px); z-index:10; display:none; min-width:128px;
+}
+.leg-hd { font-size:7.5px; font-weight:700; letter-spacing:1.2px; text-transform:uppercase; color:var(--muted); margin-bottom:7px; }
+.leg-row { display:flex; align-items:center; gap:7px; font-size:9.5px; color:#94a3b8; margin-bottom:4px; }
+.leg-row:last-child { margin-bottom:0; }
+.leg-line { width:18px; height:2px; flex-shrink:0; border-radius:1px; }
+
+/* P&L */
+#pnl-panel {
+  position:absolute; bottom:8px; right:8px; background:rgba(11,15,23,.92);
+  border:1px solid var(--border); border-radius:7px; padding:7px 11px;
+  backdrop-filter:blur(10px); z-index:10; display:none; text-align:center; min-width:110px;
+}
+.pnl-lbl { font-size:7.5px; font-weight:700; letter-spacing:1px; text-transform:uppercase; color:var(--muted); margin-bottom:3px; }
+.pnl-val { font-size:15px; font-family:'SF Mono',ui-monospace,monospace; font-weight:700; }
+.pnl-val.pos { color:#4ade80; }
+.pnl-val.neg { color:#f87171; }
+.pnl-pips { font-size:9px; color:var(--muted); margin-top:1px; }
+
+/* Trend change banner */
+#trend-banner {
+  position:absolute; top:10px; left:50%; transform:translateX(-50%);
+  background:rgba(251,191,36,.95); color:#0b0f17; border-radius:8px;
+  padding:8px 16px; font-size:11px; font-weight:800; letter-spacing:0.5px;
+  z-index:25; display:none; white-space:nowrap; box-shadow:0 4px 20px rgba(251,191,36,.4);
+  animation:slideDown .3s ease-out;
+}
+@keyframes slideDown { from{opacity:0;transform:translateX(-50%) translateY(-10px)} to{opacity:1;transform:translateX(-50%) translateY(0)} }
+
+/* Loading */
+#loading { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; background:var(--bg); z-index:20; }
+.spinner { width:26px; height:26px; border:2px solid var(--border); border-top-color:var(--entry); border-radius:50%; animation:spin .7s linear infinite; }
+@keyframes spin { to{transform:rotate(360deg)} }
+.loading-txt { font-size:11px; color:var(--muted); }
+
+/* ══ STATUS BAR ══ */
+#statusbar {
+  background:var(--surf); border-top:1px solid var(--border);
+  padding:5px 13px; display:flex; align-items:center; gap:7px; flex-shrink:0;
+}
+.dot { width:6px; height:6px; border-radius:50%; background:var(--buy); flex-shrink:0; }
+.dot.scanning { animation:pulse 2.4s ease-in-out infinite; }
+.dot.waiting  { background:var(--entry); animation:pulse 1s ease-in-out infinite; }
+.dot.tracking { background:#f59e0b; animation:pulse 1.2s ease-in-out infinite; }
+.dot.error    { background:var(--sell); animation:none; }
+@keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.15} }
+.status-lbl  { font-size:10px; color:var(--muted); flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.candle-cd   { font-size:9.5px; font-family:'SF Mono',ui-monospace,monospace; color:var(--muted); flex-shrink:0; }
+.stats-chip  { font-size:9px; color:var(--muted); font-family:'SF Mono',ui-monospace,monospace; flex-shrink:0; }
+.live-price  { font-size:12px; font-family:'SF Mono',ui-monospace,monospace; font-weight:700; color:var(--text); flex-shrink:0; }
+</style>
+</head>
+<body>
+<div id="app">
+
+  <!-- ══ HEADER ══ -->
+  <div id="header">
+    <div class="hrow-top">
+      <span class="symbol">XAU/USD</span>
+      <span class="tf-pill">M5</span>
+      <div class="htf-badge" id="htf-badge">
+        <span id="htf-icon">—</span>
+        <span id="htf-label">M15</span>
+        <div class="strength-bar">
+          <div class="strength-fill" id="strength-fill" style="width:0%"></div>
+        </div>
+      </div>
+      <span class="dir-pill" id="dir-pill"></span>
+      <span class="rr-label"  id="rr-label"></span>
+      <div class="hrow-icons">
+        <div class="icon-btn" id="btn-help"  title="Cara kerja bot">❓</div>
+        <div class="icon-btn" id="btn-notif" title="Aktifkan notifikasi">🔔</div>
+        <div class="icon-btn" id="btn-mute"  title="Mute / Unmute">🔊</div>
+      </div>
+    </div>
+    <div class="price-grid">
+      <div class="price-cell entry">
+        <div class="pc-label">Entry 61.8%</div>
+        <div class="pc-val dim" id="p-entry">—</div>
+      </div>
+      <div class="price-cell tp">
+        <div class="pc-label">Take Profit</div>
+        <div class="pc-val dim" id="p-tp">—</div>
+      </div>
+      <div class="price-cell sl">
+        <div class="pc-label">Stop Loss</div>
+        <div class="pc-val dim" id="p-sl">—</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══ STATE GUIDE STRIP ══ -->
+  <div id="state-strip" class="sc-scan">
+    <div class="strip-icon" id="strip-icon">🔍</div>
+    <div class="strip-body">
+      <div class="strip-title" id="strip-title">SCANNING PASAR</div>
+      <div class="strip-desc"  id="strip-desc">Bot sedang mencari setup Fibonacci yang valid.</div>
+    </div>
+    <div class="strip-right" id="strip-right" style="display:none">
+      <div class="strip-dist-lbl">Jarak 61.8%</div>
+      <div class="strip-dist-val" id="strip-dist">—</div>
+    </div>
+  </div>
+
+  <!-- ══ CHART ══ -->
+  <div id="chart-wrap">
+    <div id="trend-banner"></div>
+    <div id="loading">
+      <div class="spinner"></div>
+      <div class="loading-txt">Memuat data pasar...</div>
+    </div>
+    <div id="signal-flash"></div>
+    <div id="chart"></div>
+
+    <!-- Legend -->
+    <div id="legend">
+      <div class="leg-hd">Fibonacci</div>
+      <div class="leg-row"><div class="leg-line" style="background:#3b82f6"></div><span id="leg-entry-lbl">61.8% Entry</span></div>
+      <div class="leg-row"><div class="leg-line" style="background:#22c55e"></div>TP 0% (Swing Ext)</div>
+      <div class="leg-row"><div class="leg-line" style="background:#a78bfa"></div>78.6% Batas Dalam</div>
+      <div class="leg-row"><div class="leg-line" style="background:#ef4444"></div>SL 100%</div>
+      <div class="leg-row" style="margin-top:6px"><div class="leg-line" style="background:#67e8f9"></div>EMA 21</div>
+      <div class="leg-row"><div class="leg-line" style="background:#fbbf24"></div>EMA 50</div>
+    </div>
+
+    <!-- P&L when trade is active -->
+    <div id="pnl-panel">
+      <div class="pnl-lbl">Unrealised P&L</div>
+      <div class="pnl-val" id="pnl-val">—</div>
+      <div class="pnl-pips" id="pnl-pips">pips</div>
+    </div>
+  </div>
+
+  <!-- ══ STATUS BAR ══ -->
+  <div id="statusbar">
+    <div class="dot scanning" id="dot"></div>
+    <span class="status-lbl" id="status-lbl">Menghubungkan...</span>
+    <span class="candle-cd"  id="candle-cd"></span>
+    <span class="stats-chip" id="stats-chip"></span>
+    <span class="live-price" id="live-price"></span>
+  </div>
+
+</div><!-- #app -->
+
+<!-- ══ HELP MODAL ══ -->
+<div id="help-overlay">
+  <div id="help-box">
+    <h2>📖 Cara Kerja Bot — Panduan Pemula</h2>
+
+    <div class="help-step">
+      <div class="help-num">1</div>
+      <div class="help-txt">
+        <strong>Bot menganalisis Tren M15 (15 menit)</strong><br>
+        Menggunakan EMA21, EMA50, EMA200 + struktur HH/LL. Jika bullish → bot hanya cari <strong>BUY</strong>. Jika bearish → bot hanya cari <strong>SELL</strong>.
+      </div>
+    </div>
+
+    <div class="help-step">
+      <div class="help-num">2</div>
+      <div class="help-txt">
+        <strong>Bot menghitung Fibonacci dari Swing</strong><br>
+        Bot mencari titik tertinggi (Swing High ▲) dan terendah (Swing Low ▼) terbaru, lalu menggambar level-level Fibonacci. <strong>Garis biru = 61.8%</strong>, garis ungu = 78.6%.
+      </div>
+    </div>
+
+    <div class="help-step">
+      <div class="help-num">3</div>
+      <div class="help-txt">
+        <strong>Golden Zone 61.8%–78.6% = Zona Entry</strong><br>
+        Ini area antara garis <strong>biru (61.8%)</strong> dan garis <strong>ungu (78.6%)</strong>. Untuk BUY: harga harus <strong>retrace turun ke zona ini</strong>. Untuk SELL: harga harus <strong>retrace naik ke zona ini</strong>.
+      </div>
+    </div>
+
+    <div class="help-step">
+      <div class="help-num">4</div>
+      <div class="help-txt">
+        <strong>Konfirmasi = Candle REJECTION di Golden Zone</strong><br>
+        Saat harga masuk zona, bot menunggu <strong>candle rejection</strong>: wick (ekor) menyentuh zona, lalu candle menutup ke arah berlawanan. BUY: close bullish ↑. SELL: close bearish ↓. Baru sinyal dikirim!
+      </div>
+    </div>
+
+    <div class="help-step">
+      <div class="help-num">5</div>
+      <div class="help-txt">
+        <strong>Kenapa masih MENUNGGU?</strong><br>
+        • Harga belum retrace ke Golden Zone 61.8%–78.6%.<br>
+        • Atau harga sudah masuk zona, tapi candle <strong>belum memberikan konfirmasi rejection</strong>.<br>
+        • Bot hanya entry saat <strong>semua kondisi terpenuhi</strong> untuk menghindari false signal.
+      </div>
+    </div>
+
+    <div class="help-step">
+      <div class="help-num">6</div>
+      <div class="help-txt">
+        <strong>TP & SL Otomatis</strong><br>
+        Setelah sinyal masuk, bot langsung tracking. <strong>TP (hijau)</strong> = 0% level = Swing High (BUY) atau Swing Low (SELL) — harga yang sudah pernah dicapai, lebih realistis untuk scalping. <strong>SL (merah)</strong> = 100% level (di swing extremity). Hasil WIN/LOSE dikirim ke Telegram.
+      </div>
+    </div>
+
+    <button class="help-close" id="help-close">Mengerti, tutup panduan ✓</button>
+  </div>
+</div>
+
+<script>
+// ── Telegram WebApp ───────────────────────────────────────────
+if (window.Telegram?.WebApp) {
+  const tg = window.Telegram.WebApp;
+  tg.expand();
+  tg.setHeaderColor('#131924');
+  tg.setBackgroundColor('#0b0f17');
+  tg.ready();
+}
+
+// ════════════════════════════════════════════════════════════
+// SOUND ENGINE
+// ════════════════════════════════════════════════════════════
+let audioCtx = null, muted = false;
+function getCtx() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+  return audioCtx;
+}
+function tone(freq, dur, vol=0.25, type='sine', delay=0) {
+  if (muted) return;
+  try {
+    const ctx=getCtx(), osc=ctx.createOscillator(), gain=ctx.createGain();
+    osc.connect(gain); gain.connect(ctx.destination);
+    osc.type=type; osc.frequency.setValueAtTime(freq, ctx.currentTime+delay);
+    gain.gain.setValueAtTime(vol, ctx.currentTime+delay);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime+delay+dur);
+    osc.start(ctx.currentTime+delay); osc.stop(ctx.currentTime+delay+dur);
+  } catch(_){}
+}
+function soundSignal()   { tone(520,.12,.3,'sine',0); tone(660,.12,.3,'sine',.13); tone(880,.25,.3,'sine',.26); }
+function soundNearEntry(){ tone(440,.08,.18,'sine',0); tone(440,.08,.18,'sine',.18); }
+function soundZone()     { tone(560,.10,.25,'sine',0); tone(700,.20,.25,'sine',.12); }
+function soundWin()      { tone(523,.18,.25,'sine',0); tone(659,.18,.25,'sine',0); tone(784,.18,.25,'sine',0); tone(1047,.35,.25,'sine',.2); }
+function soundLose()     { tone(440,.12,.2,'sine',0); tone(330,.12,.2,'sine',.15); tone(220,.25,.2,'sine',.30); }
+
+const btnMute = document.getElementById('btn-mute');
+btnMute.addEventListener('click', () => {
+  muted = !muted;
+  btnMute.textContent = muted ? '🔇' : '🔊';
+  btnMute.title = muted ? 'Unmute suara' : 'Mute suara';
+  btnMute.classList.toggle('active', !muted);
+});
+
+// ── Help modal ─────────────────────────────────────────────────
+const helpOverlay = document.getElementById('help-overlay');
+document.getElementById('btn-help').addEventListener('click', () => {
+  helpOverlay.classList.add('open');
+});
+document.getElementById('help-close').addEventListener('click', () => {
+  helpOverlay.classList.remove('open');
+});
+helpOverlay.addEventListener('click', e => {
+  if (e.target === helpOverlay) helpOverlay.classList.remove('open');
+});
+
+// ════════════════════════════════════════════════════════════
+// NOTIFICATIONS
+// ════════════════════════════════════════════════════════════
+const btnNotif = document.getElementById('btn-notif');
+let notifGranted = Notification?.permission === 'granted';
+function updateNotifBtn() {
+  const p = Notification?.permission;
+  notifGranted = p === 'granted';
+  btnNotif.textContent = p==='denied' ? '🔕' : '🔔';
+  btnNotif.classList.toggle('active', p==='granted');
+  btnNotif.classList.toggle('denied', p==='denied');
+  btnNotif.title = p==='granted' ? 'Notifikasi aktif' : p==='denied' ? 'Notifikasi diblokir' : 'Tap untuk aktifkan notifikasi';
+}
+updateNotifBtn();
+btnNotif.addEventListener('click', async () => {
+  if (!('Notification' in window) || Notification.permission==='granted') return;
+  await Notification.requestPermission();
+  updateNotifBtn();
+});
+function pushNotif(title, body) {
+  if (!notifGranted) return;
+  try { const n = new Notification(title,{body,tag:'xauusd',renotify:true,vibrate:[200,100,200]}); setTimeout(()=>n.close(),8000); } catch(_){}
+}
+
+// ════════════════════════════════════════════════════════════
+// CHART
+// ════════════════════════════════════════════════════════════
+const chartEl = document.getElementById('chart');
+const chart   = LightweightCharts.createChart(chartEl, {
+  layout: { background:{color:'#0b0f17'}, textColor:'#64748b', fontSize:10, fontFamily:"'SF Mono','Fira Code',ui-monospace,monospace" },
+  grid: { vertLines:{color:'#131924'}, horzLines:{color:'#131924'} },
+  crosshair: { mode:LightweightCharts.CrosshairMode.Normal, vertLine:{color:'#252f42',labelBackgroundColor:'#1a2233'}, horzLine:{color:'#252f42',labelBackgroundColor:'#1a2233'} },
+  rightPriceScale: { borderColor:'#1a2233', textColor:'#64748b', scaleMargins:{top:.06,bottom:.06}, minimumWidth:74 },
+  timeScale: { borderColor:'#1a2233', timeVisible:true, secondsVisible:false, rightOffset:10, lockVisibleTimeRangeOnResize:false },
+  handleScroll:  { mouseWheel:true, pressedMouseMove:true, horzTouchDrag:true, vertTouchDrag:true },
+  handleScale:   { axisPressedMouseMove:{time:true,price:true}, mouseWheel:true, pinch:true },
+});
+const candleSeries = chart.addCandlestickSeries({ upColor:'#22c55e', downColor:'#ef4444', borderUpColor:'#22c55e', borderDownColor:'#ef4444', wickUpColor:'#22c55e', wickDownColor:'#ef4444' });
+const ema21Series  = chart.addLineSeries({ color:'#67e8f9', lineWidth:1, priceLineVisible:false, lastValueVisible:false, crosshairMarkerVisible:false });
+const ema50Series  = chart.addLineSeries({ color:'#fbbf24', lineWidth:1, priceLineVisible:false, lastValueVisible:false, crosshairMarkerVisible:false });
+
+new ResizeObserver(e => { const {width,height}=e[0].contentRect; chart.resize(width,height); }).observe(chartEl);
+
+function calcEMA(data, p) {
+  if (!data.length) return [];
+  const k=2/(p+1); let ema=data[0].close;
+  return data.map(d=>{ ema=d.close*k+ema*(1-k); return {time:d.time, value:parseFloat(ema.toFixed(5))}; });
+}
+
+// ── State ──────────────────────────────────────────────────────
+let priceLines=[], lastId=null, lastCandles=0, initialized=false;
+let prevIsActive=false, prevNearEntry=false, nearEntryAlerted=false;
+let lastTrendChangeSeq=0;
+
+const LS = t => LightweightCharts.LineStyle[t];
+function clearLines() { priceLines.forEach(pl=>{try{candleSeries.removePriceLine(pl);}catch(_){}}); priceLines=[]; }
+function priceLine(price,color,title,width,style,axisVis) {
+  if (price==null||isNaN(+price)) return;
+  priceLines.push(candleSeries.createPriceLine({price:+price,color,lineWidth:width??1,lineStyle:style??LS('Dashed'),axisLabelVisible:axisVis??true,title}));
+}
+
+function drawFib(signal, fib) {
+  clearLines();
+  const src=signal||fib; if (!src?.fib_levels) return;
+  const f=src.fib_levels, isActive=!!signal, near=!isActive&&fib?.near_entry;
+  const isBuy=(src.trend==='up');
+
+  // ── Label kontekstual berdasarkan arah BUY/SELL ──────────
+  // BUY:  0%=SwingHigh(TP), 100%=SwingLow(SL)  | harga TURUN ke golden zone → pantul ke swing high
+  // SELL: 0%=SwingLow(TP),  100%=SwingHigh(SL) | harga NAIK ke golden zone → tekan ke swing low
+  const tpLbl      = isBuy ? (isActive?'━ TP Swing High (0%)':'── TP Swing High')
+                            : (isActive?'━ TP Swing Low (0%)' :'── TP Swing Low');
+  const sl100Lbl   = isBuy ? (isActive?'━ SL 100% (Swing Low)' :'── SL 100% Swing Low')
+                            : (isActive?'━ SL 100% (Swing High)':'── SL 100% Swing High');
+  const entry618Lbl = isBuy ? '61.8% Zone Atas' : '61.8% Zone Bawah';
+  const zone786Lbl  = isBuy ? '78.6% Zone Bawah' : '78.6% Zone Atas';
+
+  // ── Garis referensi minor (23.6%, 38.2%, 50%) ───────────
+  if (f['23.6'] !=null) priceLine(f['23.6'], 'rgba(148,163,184,0.18)', '23.6%', 1, LS('Dashed'), false);
+  if (f['38.2'] !=null) priceLine(f['38.2'], 'rgba(148,163,184,0.18)', '38.2%', 1, LS('Dashed'), false);
+  if (f['50.0'] !=null) priceLine(f['50.0'], 'rgba(148,163,184,0.22)', '50.0%', 1, LS('Dashed'), false);
+
+  // ── -27% Extension (referensi saja, bukan TP lagi) ───────
+  if (f['-27.0']!=null) priceLine(f['-27.0'], 'rgba(148,163,184,0.18)', '── −27% Ext', 1, LS('Dashed'), false);
+
+  // ── SL di 100% (swing extremity) ─────────────────────────
+  if (f['100.0']!=null) priceLine(f['100.0'],
+    isActive ? '#ef4444' : 'rgba(239,68,68,.55)',
+    sl100Lbl, isActive?2:1, isActive?LS('Solid'):LS('Dashed'));
+
+  // ── TP di 0% (swing high untuk BUY / swing low untuk SELL) ──
+  if (f['0.0']!=null) {
+    const col = isActive ? '#22c55e' : 'rgba(34,197,94,.6)';
+    const wid = isActive ? 2 : 1;
+    const sty = isActive ? LS('Solid') : LS('Dashed');
+    priceLine(f['0.0'], col, tpLbl, wid, sty, true);
+  }
+
+  // ── Golden Zone: 61.8% (batas pertama zona, trigger entry) ──
+  if (f['61.8']!=null) {
+    const lbl = isActive ? `━ ENTRY ${entry618Lbl}` : (near ? `⚡ ${entry618Lbl}` : `── ${entry618Lbl}`);
+    const col = isActive ? '#3b82f6' : (near ? '#60a5fa' : 'rgba(59,130,246,.8)');
+    const wid = isActive ? 2 : 1;
+    const sty = isActive ? LS('Solid') : LS('LargeDashed');
+    priceLine(f['61.8'], col, lbl, wid, sty, true);
+  }
+
+  // ── 78.6% (batas dalam zona — lebih dalam retrace, dekat SL) ─
+  if (f['78.6']!=null) {
+    const lbl = isActive ? `── ${zone786Lbl}` : (near ? `⚡ ${zone786Lbl}` : `── ${zone786Lbl}`);
+    const col = isActive ? 'rgba(167,139,250,.9)' : (near ? 'rgba(167,139,250,.85)' : 'rgba(167,139,250,.5)');
+    const wid = isActive ? 1.5 : 1;
+    priceLine(f['78.6'], col, lbl, wid, LS('Dashed'), true);
+  }
+}
+
+function setMarkers(src,candles) {
+  if(!src||!candles.length){candleSeries.setMarkers([]);return;}
+  const [swH,swL]=[src.swing_high,src.swing_low]; if(!swH||!swL){candleSeries.setMarkers([]);return;}
+  let hC=null,lC=null,hD=Infinity,lD=Infinity;
+  for(const c of candles){const dh=Math.abs(c.high-swH),dl=Math.abs(c.low-swL);if(dh<hD){hD=dh;hC=c;}if(dl<lD){lD=dl;lC=c;}}
+  const marks=[];
+  if(hC) marks.push({time:hC.time,position:'aboveBar',color:'#f59e0b',shape:'arrowDown',text:'H'});
+  if(lC) marks.push({time:lC.time,position:'belowBar', color:'#f59e0b',shape:'arrowUp',  text:'L'});
+  marks.sort((a,b)=>a.time-b.time);
+  candleSeries.setMarkers(marks);
+}
+
+function triggerFlash(color) {
+  const el=document.getElementById('signal-flash');
+  el.style.background=color; el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
+}
+
+// ════════════════════════════════════════════════════════════
+// STATE GUIDE STRIP  (penjelasan pemula)
+// ════════════════════════════════════════════════════════════
+function updateStateStrip(signal, fib, currentPrice, isActive) {
+  const strip = document.getElementById('state-strip');
+  const icon  = document.getElementById('strip-icon');
+  const title = document.getElementById('strip-title');
+  const desc  = document.getElementById('strip-desc');
+  const right = document.getElementById('strip-right');
+  const dist  = document.getElementById('strip-dist');
+
+  right.style.display = 'none';
+
+  if (isActive && signal) {
+    // ── TRADE AKTIF ───────────────────────────────────────────
+    const isBuy  = signal.trend === 'up';
+    const pips   = isBuy ? ((currentPrice||0) - (+signal.entry)) : ((+signal.entry) - (currentPrice||0));
+    const pipsStr = pips >= 0 ? `+${pips.toFixed(2)}` : pips.toFixed(2);
+    strip.className   = `sc-${isBuy ? 'buy' : 'sell'}`;
+    icon.textContent  = isBuy ? '🟢' : '🔴';
+    title.textContent = `TRADE ${isBuy ? 'BUY ↑' : 'SELL ↓'} AKTIF`;
+    title.style.color = isBuy ? '#4ade80' : '#f87171';
+    desc.innerHTML    = `Masuk ${isBuy?'BUY':'SELL'} di <strong>${(+signal.entry).toFixed(2)}</strong> | `
+      + `TP <strong style="color:#4ade80">${(+signal.tp).toFixed(2)}</strong> | `
+      + `SL <strong style="color:#f87171">${(+signal.sl).toFixed(2)}</strong>`
+      + (currentPrice ? ` | P&L saat ini: <strong style="color:${pips>=0?'#4ade80':'#f87171'}">${pipsStr} pts</strong>` : '');
+    return;
+  }
+
+  title.style.color = '';
+
+  if (!fib || !currentPrice) {
+    strip.className   = 'sc-scan';
+    icon.textContent  = '🔍';
+    title.textContent = 'SCANNING PASAR';
+    desc.innerHTML    = 'Mencari <strong>Swing High ▲</strong> dan <strong>Swing Low ▼</strong> terbaru untuk menghitung level Fibonacci. Tekan ❓ untuk panduan.';
+    return;
+  }
+
+  const entry   = fib.entry;
+  const trend   = fib.trend;
+  const isBuy   = trend === 'up';
+  const diff    = currentPrice - entry;
+  const absDiff = Math.abs(diff).toFixed(2);
+
+  right.style.display = 'block';
+  const distCls = Math.abs(diff) < 1.0 ? 'zero' : diff > 0 ? 'pos' : 'neg';
+  dist.className   = `strip-dist-val ${distCls}`;
+  dist.textContent = `${diff >= 0 ? '+' : ''}${diff.toFixed(2)}`;
+
+  if (fib.near_entry) {
+    // ── HARGA DI GOLDEN ZONE ─────────────────────────────────
+    strip.className   = 'sc-zone';
+    icon.textContent  = '⚡';
+    title.textContent = `SIAGA! HARGA DI GOLDEN ZONE ${isBuy ? 'BUY' : 'SELL'}`;
+    title.style.color = '#60a5fa';
+    desc.innerHTML    = `Harga mendekati <strong>Golden Zone 61.8%–78.6% (${entry.toFixed(2)})</strong>! `
+      + `Bot menunggu candle <strong>${isBuy ? 'REJECTION BULLISH (ekor bawah sentuh zona, tutup di atas)' : 'REJECTION BEARISH (ekor atas sentuh zona, tutup di bawah)'}</strong> `
+      + `sebagai konfirmasi. Jarak: <strong>${absDiff} pts</strong>. `
+      + `<span class="entry-method-badge">🕯 REJECTION CANDLE</span>`;
+
+  } else if (isBuy) {
+    if (diff > 0) {
+      strip.className   = 'sc-wait';
+      icon.textContent  = '⏳';
+      title.textContent = 'SETUP BUY — TUNGGU RETRACE KE GOLDEN ZONE';
+      desc.innerHTML    = `Tren M15 <strong style="color:#4ade80">NAIK ↑</strong>. Harga <strong>${currentPrice.toFixed(2)}</strong> masih di ATAS golden zone <strong>${entry.toFixed(2)}</strong>. `
+        + `Tunggu harga <strong>turun ke 61.8%–78.6%</strong>, lalu konfirmasi candle rejection → BUY!`;
+    } else {
+      strip.className   = 'sc-miss';
+      icon.textContent  = '⚠️';
+      title.textContent = 'ZONA TERLEWATI — SETUP BARU';
+      desc.innerHTML    = `Harga <strong>${currentPrice.toFixed(2)}</strong> sudah melewati golden zone <strong>${entry.toFixed(2)}</strong>. `
+        + `<strong>Jangan masuk paksa.</strong> Bot sedang mencari swing baru untuk setup berikutnya.`;
+      dist.className    = 'strip-dist-val neg';
+    }
+  } else {
+    if (diff < 0) {
+      strip.className   = 'sc-wait';
+      icon.textContent  = '⏳';
+      title.textContent = 'SETUP SELL — TUNGGU RETRACE KE GOLDEN ZONE';
+      desc.innerHTML    = `Tren M15 <strong style="color:#f87171">TURUN ↓</strong>. Harga <strong>${currentPrice.toFixed(2)}</strong> masih di BAWAH golden zone <strong>${entry.toFixed(2)}</strong>. `
+        + `Tunggu harga <strong>naik ke 61.8%–78.6%</strong>, lalu konfirmasi candle rejection → SELL!`;
+    } else {
+      strip.className   = 'sc-miss';
+      icon.textContent  = '⚠️';
+      title.textContent = 'ZONA TERLEWATI — SETUP BARU';
+      desc.innerHTML    = `Harga <strong>${currentPrice.toFixed(2)}</strong> sudah melewati golden zone <strong>${entry.toFixed(2)}</strong>. `
+        + `<strong>Jangan masuk paksa.</strong> Bot sedang mencari swing baru untuk setup berikutnya.`;
+      dist.className    = 'strip-dist-val pos';
+    }
+  }
+}
+
+// ── Header ─────────────────────────────────────────────────────
+function updateHeader(signal, fib, htf) {
+  const htfBadge=document.getElementById('htf-badge'), htfIcon=document.getElementById('htf-icon');
+  const htfLbl=document.getElementById('htf-label'), sfill=document.getElementById('strength-fill');
+  const dirPill=document.getElementById('dir-pill'), rrLbl=document.getElementById('rr-label');
+  const pEntry=document.getElementById('p-entry'), pTp=document.getElementById('p-tp'), pSl=document.getElementById('p-sl');
+
+  if (htf) {
+    const t=htf.trend, s=htf.strength??0;
+    htfBadge.className=`htf-badge ${t==='up'?'up':t==='down'?'down':'side'}`;
+    htfIcon.textContent=t==='up'?'▲':t==='down'?'▼':'─';
+    htfLbl.textContent=`M15 ${t==='up'?'UP':t==='down'?'DOWN':'SIDE'}`;
+    sfill.style.width=`${s}%`;
+    sfill.style.background=t==='up'?'#4ade80':t==='down'?'#f87171':'#fbbf24';
+  } else { htfBadge.className='htf-badge'; }
+
+  if (signal) {
+    const up=signal.trend==='up';
+    dirPill.className=`dir-pill ${up?'buy':'sell'}`; dirPill.textContent=up?'BUY ↑':'SELL ↓';
+    rrLbl.textContent=`R:R  1:${signal.rr_ratio}`;
+    pEntry.textContent=(+signal.entry).toFixed(5); pTp.textContent=(+signal.tp).toFixed(5); pSl.textContent=(+signal.sl).toFixed(5);
+    [pEntry,pTp,pSl].forEach(el=>el.classList.remove('dim'));
+  } else if (fib) {
+    const up=fib.trend==='up';
+    dirPill.className='dir-pill scan'; dirPill.textContent=up?'SCANNING ↑':'SCANNING ↓';
+    rrLbl.textContent='';
+    pEntry.textContent=(+fib.entry).toFixed(5); pTp.textContent=(+fib.tp).toFixed(5); pSl.textContent=(+fib.sl).toFixed(5);
+    [pEntry,pTp,pSl].forEach(el=>el.classList.add('dim'));
+  } else {
+    dirPill.className='dir-pill'; rrLbl.textContent='';
+    pEntry.textContent=pTp.textContent=pSl.textContent='—';
+    [pEntry,pTp,pSl].forEach(el=>el.classList.add('dim'));
+  }
+}
+
+function updateLegend(signal, fib) {
+  const legend=document.getElementById('legend'), lbl=document.getElementById('leg-entry-lbl');
+  legend.style.display=(signal?.fib_levels||fib?.fib_levels)?'block':'none';
+  if(signal){lbl.textContent='61.8% ENTRY ←';lbl.style.color='#93c5fd';}
+  else{lbl.textContent='61.8% Entry';lbl.style.color='';}
+}
+
+function updatePnl(signal, currentPrice) {
+  const panel=document.getElementById('pnl-panel'), valEl=document.getElementById('pnl-val'), pipsEl=document.getElementById('pnl-pips');
+  if (!signal||!currentPrice){panel.style.display='none';return;}
+  const entry=+signal.entry, isUp=signal.trend==='up';
+  const pips=(isUp?(currentPrice-entry):(entry-currentPrice));
+  const sign=pips>=0?'+':'';
+  panel.style.display='block';
+  valEl.className=`pnl-val ${pips>=0?'pos':'neg'}`;
+  valEl.textContent=`${sign}${pips.toFixed(2)}`;
+  pipsEl.textContent='pips unrealised';
+}
+
+function updateStatus(isActive, hasError, nearEntry, price, statsObj) {
+  const dot=document.getElementById('dot'), lbl=document.getElementById('status-lbl');
+  const chip=document.getElementById('stats-chip'), pEl=document.getElementById('live-price');
+  if(hasError){dot.className='dot error';lbl.textContent='Koneksi terputus';}
+  else if(isActive){dot.className='dot tracking';lbl.textContent='Trade aktif — tracking TP/SL';}
+  else if(nearEntry){dot.className='dot waiting';lbl.textContent='Harga mendekati Golden Zone 61.8%!';}
+  else{dot.className='dot scanning';lbl.textContent='Scanning pasar XAU/USD';}
+  pEl.textContent=price?(+price).toFixed(5):'';
+  if(statsObj?.total>0){const wr=Math.round(statsObj.win/statsObj.total*100);chip.textContent=`W:${statsObj.win} L:${statsObj.lose} (${wr}%)`;}
+  else chip.textContent='';
+}
+
+// Candle countdown
+const M5_SEC=300;
+function updateCountdown() {
+  const rem=M5_SEC-(Math.floor(Date.now()/1000)%M5_SEC);
+  const m=String(Math.floor(rem/60)).padStart(1,'0'), s=String(rem%60).padStart(2,'0');
+  document.getElementById('candle-cd').textContent=`M5 ${m}:${s}`;
+}
+setInterval(updateCountdown,1000); updateCountdown();
+
+// ════════════════════════════════════════════════════════════
+// MAIN POLL
+// ════════════════════════════════════════════════════════════
+let _trendBannerTimer = null;
+function showTrendChangeBanner(tc) {
+  if(!tc) return;
+  const el = document.getElementById('trend-banner');
+  if(!el) return;
+  const arrows = tc.from==='up' ? '📈 → 📉' : '📉 → 📈';
+  const dir = tc.to==='up' ? 'SCANNING BUY ▲' : 'SCANNING SELL ▼';
+  el.textContent = `🔄 TREND BERUBAH  ${arrows}  ${dir}`;
+  el.style.display = 'block';
+  el.style.animation = 'none';
+  void el.offsetWidth; // reflow to restart animation
+  el.style.animation = 'slideDown .3s ease-out';
+  if(_trendBannerTimer) clearTimeout(_trendBannerTimer);
+  _trendBannerTimer = setTimeout(() => { el.style.display='none'; }, 7000);
+}
+
+async function fetchAndRender() {
+  let data;
+  try {
+    const res=await fetch('/api/data'); if(!res.ok) throw new Error('HTTP '+res.status);
+    data=await res.json();
+  } catch(err) { updateStatus(false,true,false,null,null); return; }
+
+  const {signal,fib_analysis,htf_trend,candles,is_active,stats,trend_change,trend_change_seq}=data;
+
+  if(!initialized&&candles?.length){document.getElementById('loading').style.display='none';initialized=true;}
+  if(!candles?.length) return;
+
+  const sorted=[...candles].sort((a,b)=>a.time-b.time);
+
+  if(sorted.length!==lastCandles){
+    candleSeries.setData(sorted);
+    ema21Series.setData(calcEMA(sorted,21));
+    ema50Series.setData(calcEMA(sorted,50));
+    lastCandles=sorted.length;
+    chart.timeScale().fitContent();
+  } else if(sorted.length>0){
+    const last=sorted[sorted.length-1];
+    candleSeries.update(last);
+    const e21=calcEMA(sorted,21), e50=calcEMA(sorted,50);
+    ema21Series.update(e21[e21.length-1]);
+    ema50Series.update(e50[e50.length-1]);
+  }
+
+  // Composite key
+  const sigKey=signal?`${signal.entry}|${signal.tp}|${signal.sl}|${signal.trend}`:'n';
+  const fibKey=fib_analysis?`${fib_analysis.swing_high}|${fib_analysis.swing_low}|${fib_analysis.near_entry}`:'n';
+  const htfKey=htf_trend?`${htf_trend.trend}|${htf_trend.strength}`:'n';
+  const cid=`${sigKey}::${fibKey}::${htfKey}`;
+
+  if(cid!==lastId){
+    lastId=cid;
+    drawFib(signal,fib_analysis);
+    setMarkers(signal||fib_analysis,sorted);
+    updateHeader(signal,fib_analysis,htf_trend);
+    updateLegend(signal,fib_analysis);
+  }
+
+  const lastClose=sorted[sorted.length-1]?.close;
+  const nearEntry=!signal&&fib_analysis?.near_entry===true;
+
+  // Always update state strip (price changes every tick)
+  updateStateStrip(signal, fib_analysis, lastClose, is_active);
+
+  // ── Trend change event ──────────────────────────────────────
+  if(trend_change_seq && trend_change_seq !== lastTrendChangeSeq && lastTrendChangeSeq !== 0) {
+    const isNowUp = trend_change?.to === 'up';
+    // Flash gold to signal major change
+    triggerFlash('rgba(251,191,36,.35)');
+    tone(330,.08,.2,'sine',0); tone(440,.15,.25,'sine',.1); tone(550,.2,.25,'sine',.25);
+    showTrendChangeBanner(trend_change);
+    pushNotif(
+      `🔄 Trend Berubah — XAU/USD`,
+      `${trend_change?.from?.toUpperCase()} → ${trend_change?.to?.toUpperCase()} | Bot sekarang scanning ${isNowUp?'BUY':'SELL'}`
+    );
+  }
+  if(trend_change_seq !== undefined) lastTrendChangeSeq = trend_change_seq;
+
+  // ── Signal & zone alerts ─────────────────────────────────────
+  if(is_active&&!prevIsActive){
+    soundSignal();
+    triggerFlash(signal?.trend==='up'?'rgba(34,197,94,.25)':'rgba(239,68,68,.25)');
+    pushNotif(`🚨 XAU/USD — ${signal?.direction||'SINYAL'}`,`Entry: ${(+signal?.entry).toFixed(2)}  TP: ${(+signal?.tp).toFixed(2)}`);
+  }
+  if(nearEntry&&!prevNearEntry&&!nearEntryAlerted){
+    soundZone();
+    nearEntryAlerted=true;
+    pushNotif('⚡ XAU/USD — Harga Di Golden Zone!',`Mendekati 61.8%–78.6% = ${fib_analysis?.entry?.toFixed(2)} — pantau sekarang!`);
+  }
+  if(!nearEntry) nearEntryAlerted=false;
+
+  prevIsActive=is_active; prevNearEntry=nearEntry;
+
+  updatePnl(is_active?signal:null, lastClose);
+  updateStatus(is_active,false,nearEntry,lastClose,stats);
+}
+
+fetchAndRender();
+setInterval(fetchAndRender,4000);
+</script>
+</body>
+</html>
